@@ -8,9 +8,14 @@ export default function Opportunities() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [cities, setCities] = useState([]);
   const [savedIds, setSavedIds] = useState(new Set());
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get("/opportunities/locations/list").then(setCities).catch(() => {});
+  }, []);
 
   const q = searchParams.get("q") || "";
   const type = searchParams.get("type") || "all";
@@ -19,10 +24,20 @@ export default function Opportunities() {
   const [qInput, setQInput] = useState(q);
   const [locInput, setLocInput] = useState(location);
 
+  // Live filtering: update the URL automatically 350ms after typing stops
   useEffect(() => {
-    setQInput(q);
-    setLocInput(location);
-  }, [q, location]);
+    const t = setTimeout(() => {
+      const next = new URLSearchParams();
+      if (qInput.trim()) next.set("q", qInput.trim());
+      if (type && type !== "all") next.set("type", type);
+      if (locInput.trim()) next.set("location", locInput.trim());
+      if (next.toString() !== searchParams.toString()) {
+        setSearchParams(next, { replace: true });
+      }
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qInput, locInput, type, searchParams]);
 
   useEffect(() => {
     setLoading(true);
@@ -65,7 +80,7 @@ export default function Opportunities() {
     if (qInput.trim()) next.set("q", qInput.trim());
     if (type !== "all") next.set("type", type);
     if (locInput.trim()) next.set("location", locInput.trim());
-    setSearchParams(next);
+    setSearchParams(next, { replace: true });
   }
 
   function setType(nextType) {
@@ -78,7 +93,7 @@ export default function Opportunities() {
   function clearFilters() {
     setQInput("");
     setLocInput("");
-    setSearchParams({});
+    setSearchParams({}, { replace: true });
   }
 
   const title = useMemo(() => {
@@ -115,10 +130,16 @@ export default function Opportunities() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="filter-icon"><path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.7"/></svg>
             <input
               className="filter-input"
-              placeholder="Qyteti (p.sh. Prishtinë)"
+              list="city-options"
+              placeholder="Qyteti (p.sh. Prishtinë, Prizren, Remote...)"
               value={locInput}
               onChange={(e) => setLocInput(e.target.value)}
             />
+            <datalist id="city-options">
+              {cities.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </div>
           <button type="submit" className="btn btn-primary">Filtro</button>
           {(q || location || type !== "all") && (

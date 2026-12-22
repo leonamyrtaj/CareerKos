@@ -16,12 +16,14 @@ export default function Home() {
   const [q, setQ] = useState("");
   const [type, setType] = useState("all");
   const [location, setLocation] = useState("");
+  const [cities, setCities] = useState([]);
   const [savedIds, setSavedIds] = useState(new Set());
   const { user } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     api.get("/opportunities").then((data) => setLatest(data.slice(0, 6))).catch(() => {});
+    api.get("/opportunities/locations/list").then(setCities).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -98,10 +100,16 @@ export default function Home() {
               <input
                 id="loc"
                 type="text"
-                placeholder="p.sh. Prishtinë"
+                list="home-city-options"
+                placeholder="p.sh. Prishtinë, Prizren..."
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
               />
+              <datalist id="home-city-options">
+                {cities.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
             <button type="submit" className="btn btn-primary btn-search">
               Kërko

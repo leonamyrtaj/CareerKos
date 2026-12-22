@@ -4,41 +4,89 @@ import { authRequired, requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
 
+// Normalize text: lowercase + remove Albanian/special diacritics (ë→e, ç→c, ...)
+function norm(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+// Stem: removes trailing vowels so "Prishtina" / "Prishtinë" / "prishtine" all match
+function stem(value) {
+  return norm(value).replace(/[aeiouy]+$/g, "");
+}
+
+// Loose match: works with or without diacritics, partial words and definite/indefinite forms
+function looseMatch(field, query) {
+  const v = norm(field);
+  const q = norm(query);
+  if (!q) return true;
+  if (v.includes(q)) return true;
+  const vs = stem(v);
+  const qs = stem(q);
+  if (qs.length >= 3 && vs.includes(qs)) return true;
+  return false;
+}
+
+const typeAliases = {
+  internship: ["internship", "praktike", "praktika", "praktic"],
+  job: ["job", "pune", "puna", "pun"],
+  training: ["training", "trajnim", "trajnime", "trajnimi"],
+  scholarship: ["scholarship", "burse", "bursa", "burs"],
+  volunteer: ["volunteer", "vullnetar", "vullnetarizem", "vullnetarizmi"],
+};
+
+function haystack(o) {
+  return norm(
+    [
+      o.title,
+      o.company,
+      o.location,
+      o.category,
+      o.description,
+      o.requirements,
+      o.salary,
+      ...(typeAliases[o.type] || []),
+    ].join(" ")
+  );
+}
+
 // Public: list opportunities with filters
 router.get("/", (req, res) => {
-  const { type, location, q, category, mine } = req.query;
-  const conditions = ["o.approved = 1"];
-  const params = [];
+  const { type, location, q, category } = req.query;
 
-  if (type && type !== "all") {
-    conditions.push("o.type = ?");
-    params.push(type);
-  }
-  if (location) {
-    conditions.push("o.location LIKE ?");
-    params.push(`%${location}%`);
-  }
-  if (category) {
-    conditions.push("o.category LIKE ?");
-    params.push(`%${category}%`);
-  }
-  if (q) {
-    conditions.push("(o.title LIKE ? OR o.company LIKE ? OR o.description LIKE ? OR o.location LIKE ?)");
-    const like = `%${q}%`;
-    params.push(like, like, like, like);
-  }
-
-  // "mine" handled separately via /mine endpoint, but keep safe
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const rows = db
     .prepare(
       `SELECT o.*, u.name as poster_name FROM opportunities o
        JOIN users u ON u.id = o.created_by
-       ${where}
+       WHERE o.approved = 1
        ORDER BY o.created_at DESC`
     )
-    .all(...params);
-  res.json(rows);
+    .all();
+
+  const qWords = norm(q).split(/\s+/).filter(Boolean);
+  const filtered = rows.filter((o) => {
+    if (type && type !== "all" && o.type !== type) return false;
+    if (location && !looseMatch(o.location, location)) return false;
+    if (category && !looseMatch(o.category, category)) return false;
+    if (qWords.length) {
+      const text = haystack(o);
+      if (!qWords.every((w) => looseMatch(text, w))) return false;
+    }
+    return true;
+  });
+
+  res.json(filtered);
+});
+
+// Public: distinct cities/locations for autocomplete suggestions
+router.get("/locations/list", (_req, res) => {
+  const rows = db
+    .prepare("SELECT DISTINCT location FROM opportunities WHERE approved = 1 ORDER BY location")
+    .all();
+  res.json(rows.map((r) => r.location));
 });
 
 // Employer: my posted opportunities
